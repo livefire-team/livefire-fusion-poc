@@ -637,6 +637,28 @@ Status values: Proposed | Accepted | Superseded | Rejected
 - **Implemented in:** branch `ws1/order-service-os-patches` (`src/{order-service,ops-service,load-generator,
   mcp-server,drill-runner}/Dockerfile`)
 
+## ADR-030: The order API places orders in a worker thread, so a slow order can't stall /health
+- **Date:** 2026-12-11
+- **Status:** Proposed
+- **Context:** After drills, `ca-order` was restarted by its liveness probe again and again (7 to 8 times per drill
+  on `lf-eh`, on both the old and the new image), and `scripts/lab.sh state` reported the twin not at baseline until
+  the load generator stopped. `POST /api/orders` is an `async` handler that called `_place` directly, and `_place`
+  blocks (the secret, then SQL through pyodbc). While one order waited, for example 15 s on a SQL login timeout or
+  on a Key Vault read timeout, the event loop answered nothing: in App Insights `GET /health` took up to 14 s, and
+  the probe's 1 s timeout failed three times in a row.
+- **Options considered:** (1) a longer probe timeout (hides the stall; requests still queue behind one order);
+  (2) make the handler a plain `def` with a body model (FastAPI runs it in a worker thread, but then answers a bad
+  body with 422 instead of today's 400 and 404); (3) keep the handler `async` and run `_place` with
+  `run_in_threadpool`.
+- **Decision:** Option 3. Only the blocking call moves; the handler and its responses are unchanged. `/health`
+  becomes `async def`: it does no I/O, so it is answered on the event loop and never waits for a worker thread, even
+  when every thread is busy with a slow order. The probes are unchanged.
+- **Consequences:** `/health` answers while orders wait on SQL or Key Vault (locally, 0.004 s instead of 14 s with
+  SQL unreachable). Orders run on Starlette's worker pool (40 threads by default), like the `def` page handlers
+  already do; with 40 orders stuck at once, further orders queue, but `/health` doesn't. Tests fail if `_place`
+  runs on the event loop again or `/health` stops being `async`.
+- **Implemented in:** branch `ws1/order-api-off-event-loop` (`src/order-service/app/main.py`, `tests/test_main.py`)
+
 ## ADR-00N: <short title>
 - **Date:**
 - **Status:** Proposed

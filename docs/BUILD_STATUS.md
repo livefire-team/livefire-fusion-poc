@@ -439,9 +439,13 @@ Status values: not started | in progress | PR open | merged | blocked
 - [x] WS5: metric names (orders_completed, orders_failed{reason}, loadgen_orders_sent, loadgen_orders_dropped, loadgen_backlog_size) and the `metrics.orders` fields (the Control Center reads them, 2026-11-09)
 
 ## Decisions log pointer
-See `docs/ADR.md` (latest: ADR-029).
+See `docs/ADR.md` (latest: ADR-030).
 
 ## Session log (newest first)
+- 2026-12-11: After PR #62, autonomous T-01 `drill-20261211-172140` VERIFIED as designed (815 s, one candidate).
+  Afterwards `ca-order` kept being restarted by its liveness probe until the load generator stopped (also before
+  PR #62): the async order API ran blocking SQL and Key Vault calls on the event loop, so `/health` waited up to 14 s.
+  ADR-030 runs them in a worker thread. After the merge: `deploy.sh images`, `apps`, then a drill and `lab.sh state`.
 - 2026-12-11: `lf-eh` redeployed from `main` (cedc84d), smoke baselines 10/10. Autonomous T-01 `drill-20261211-161656`
   ESCALATED_BUDGET: both candidates failed `security.yml` trivy on 16 fixed HIGH Debian findings in
   `python:3.12-slim-bookworm`, released after 2026-11-13 (every build fails, not only candidates). ADR-029: the five
