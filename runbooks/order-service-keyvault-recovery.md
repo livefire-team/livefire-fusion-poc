@@ -15,4 +15,9 @@ Orders fail and the order service logs `SecretUnavailable`, or
    --assignee-object-id <app-principal-id> --assignee-principal-type ServicePrincipal`
 4. Wait until `/health/dependencies` reports `"keyvault":"ok"`.
    Role changes can take several minutes.
-5. Recovery is complete when `/health/dependencies` returns HTTP 200.
+5. Once `/health/dependencies` returns HTTP 200, verify end-to-end recovery by
+   placing a test order and confirming that an order and payment_auth record are persisted.
+6. If `/health/dependencies` is `"ok"` but test orders still fail with
+   `SecretUnavailable`, wait at least one secret refresh window for the
+   order service's cached secret state to refresh, then retry. Escalate to
+   the order-service team if the problem persists after the refresh window.
