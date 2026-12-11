@@ -4,9 +4,12 @@ LABEL org.opencontainers.image.source="https://github.com/livefire-team/livefire
 # The Microsoft package signing key is checked against its published fingerprint before it is trusted;
 # the build fails if it does not match. curl and gnupg are only needed here and are purged afterwards
 # (ca-certificates stays: the ODBC driver uses the system CA store for TLS to Azure SQL).
+# Debian security fixes released since the base image was built: the base tag is only rebuilt now and then,
+# and CI's image scan fails on any HIGH or CRITICAL finding that has a fix (ADR-029).
 ARG MS_SIGNING_FINGERPRINT=BC528686B50D79E339D3721CEB3E94ADBE1229CF
 RUN set -eu \
  && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends curl ca-certificates gnupg \
  && export GNUPGHOME="$(mktemp -d)" \
  && curl -fsSL https://packages.microsoft.com/keys/microsoft.asc -o /tmp/microsoft.asc \

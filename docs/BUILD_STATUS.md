@@ -439,9 +439,14 @@ Status values: not started | in progress | PR open | merged | blocked
 - [x] WS5: metric names (orders_completed, orders_failed{reason}, loadgen_orders_sent, loadgen_orders_dropped, loadgen_backlog_size) and the `metrics.orders` fields (the Control Center reads them, 2026-11-09)
 
 ## Decisions log pointer
-See `docs/ADR.md` (latest: ADR-022).
+See `docs/ADR.md` (latest: ADR-029).
 
 ## Session log (newest first)
+- 2026-12-11: `lf-eh` redeployed from `main` (cedc84d), smoke baselines 10/10. Autonomous T-01 `drill-20261211-161656`
+  ESCALATED_BUDGET: both candidates failed `security.yml` trivy on 16 fixed HIGH Debian findings in
+  `python:3.12-slim-bookworm`, released after 2026-11-13 (every build fails, not only candidates). ADR-029: the five
+  images on that base run `apt-get upgrade` when built; locally all six image scans and the repo scan pass and
+  order-service `/health` is 200. After the merge: `deploy.sh images`, `apps`, `runner`, then rerun the drill.
 - 2026-11-13: Second suite on `lf-eh` (after ADR-027): baseline and advisory as designed; autonomous
   `drill-20261113-213408` ESCALATED_DEPENDENCY, "the engineer returned an invalid contract twice": the brief's
   criteria (up to 565 characters) didn't fit the change report's 300. Contracts v1.2 (ADR-028) align the caps, show

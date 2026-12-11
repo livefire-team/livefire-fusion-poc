@@ -613,6 +613,30 @@ Status values: Proposed | Accepted | Superseded | Rejected
 - **Implemented in:** branch `ws4/agent-contract-limits` (`src/drill-runner/livefire/contracts.py`, `agents.py`,
   `runner.py`, `agents/*.md`, `contracts/schemas/`, `tests/test_v12.py`)
 
+## ADR-029: Images install Debian's security updates when they are built
+- **Date:** 2026-12-11
+- **Status:** Proposed
+- **Context:** Drill `drill-20261211-161656` (Autonomous Twin, T-01) ended ESCALATED_BUDGET, "CI failed on all 2
+  candidates": on both candidates `security.yml`'s trivy job failed at "Scan the order-service image" with 16 HIGH
+  findings, all in Debian packages of `python:3.12-slim-bookworm` (glibc, util-linux, zlib, zstd, linux-pam) that
+  have fixed versions. The fixes were released after the last green run on `main` (2026-11-13), so any build now
+  fails, whatever the change. The same 16 are in the load-generator, ops-service, mcp-server and drill-runner images
+  (same base; the job stops at the first failing scan). The referee image (Playwright base) is clean.
+- **Options considered:** (1) `.trivyignore` the findings (hides fixable HIGHs, and needs updating each time);
+  (2) pin the base by digest and bump it when Debian ships fixes (manual, and the tag may lag the fixes);
+  (3) run `apt-get upgrade` in each image's build, so it gets every Debian security fix released so far.
+- **Decision:** Option 3 in the five Dockerfiles on `python:3.12-slim-bookworm`, at the start of the build (in the
+  existing `apt-get` step where there is one), with `--no-install-recommends` and the apt lists removed. The base
+  tag stays `python:3.12-slim-bookworm` (CLAUDE.md).
+- **Consequences:** Builds take a few seconds longer and are a little less reproducible (two builds of one commit
+  can differ in OS patch level; the `sha-` tag still names the commit). Findings Debian hasn't fixed yet are still
+  left out of the scan (`--ignore-unfixed`), as before. `apt-get upgrade` leaves out a fix that needs a new or removed
+  package (only `dist-upgrade` applies those); none of today's findings needed one. A local `docker build` with an
+  old cache can reuse a stale upgrade layer (`--no-cache` refreshes it); CI builds on a fresh runner each time. All five images get new tags on
+  `main`, so `scripts/deploy.sh images` and `apps` (and `runner`) pick them up after the merge.
+- **Implemented in:** branch `ws1/order-service-os-patches` (`src/{order-service,ops-service,load-generator,
+  mcp-server,drill-runner}/Dockerfile`)
+
 ## ADR-00N: <short title>
 - **Date:**
 - **Status:** Proposed
