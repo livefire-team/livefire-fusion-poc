@@ -1,4 +1,6 @@
+import asyncio
 import importlib.util
+import inspect
 import logging
 import re
 from contextlib import contextmanager
@@ -240,6 +242,30 @@ def test_api_creates_an_order(client, stubs):
     assert response.status_code == 201
     assert response.json() == {"order_id": ORDER_ID, "confirmation": "LF-0A1B2C3D"}
     assert stubs.db.placed == [("pw-test", "SKU-002", 89.0, "drill-3")]
+
+
+def test_api_places_the_order_off_the_event_loop(client, monkeypatch):
+    # Placing an order blocks (Key Vault, then SQL through pyodbc). On the event loop that would stall every other
+    # request, /health included, until the liveness probe restarts the app.
+    where = []
+
+    def place(sku, drill_id):
+        try:
+            asyncio.get_running_loop()
+            where.append("event loop")
+        except RuntimeError:
+            where.append("worker thread")
+        return ORDER_ID
+
+    monkeypatch.setattr(main, "_place", place)
+    response = client.post("/api/orders", json={"sku": "SKU-001"})
+    assert response.status_code == 201
+    assert where == ["worker thread"]
+
+
+def test_health_needs_no_worker_thread():
+    # Orders wait in the worker threads; the liveness probe must still be answered when they are all busy.
+    assert inspect.iscoroutinefunction(main.health)
 
 
 def test_api_order_failure_returns_503_with_reason(client, monkeypatch):

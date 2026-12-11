@@ -10,6 +10,7 @@ if os.environ.get("APPLICATIONINSIGHTS_CONNECTION_STRING"):
 from fastapi import FastAPI, Form, HTTPException, Request  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 from fastapi.templating import Jinja2Templates  # noqa: E402
+from starlette.concurrency import run_in_threadpool  # noqa: E402
 from opentelemetry import metrics, trace  # noqa: E402
 
 import db  # noqa: E402
@@ -114,7 +115,8 @@ async def create_order(request: Request):
     if sku not in PRODUCTS:
         return JSONResponse({"error": "unknown sku"}, status_code=404)
     try:
-        order_id = _place(sku, request.state.drill_id)
+        # _place blocks (Key Vault, SQL): run it in a worker thread so the event loop keeps answering /health
+        order_id = await run_in_threadpool(_place, sku, request.state.drill_id)
     except Exception as exc:
         return JSONResponse({"error": type(exc).__name__}, status_code=503)
     return JSONResponse({"order_id": order_id, "confirmation": _confirmation(order_id)}, status_code=201)
@@ -133,7 +135,7 @@ def read_order(order_id: str):
 # ---- health ----
 
 @app.get("/health")
-def health():
+async def health():   # no I/O: answered on the event loop, never queued behind orders in the worker threads
     return {"status": "up"}
 
 
