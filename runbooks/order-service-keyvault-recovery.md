@@ -15,4 +15,8 @@ Orders fail and the order service logs `SecretUnavailable`, or
    --assignee-object-id <app-principal-id> --assignee-principal-type ServicePrincipal`
 4. Wait until `/health/dependencies` reports `"keyvault":"ok"`.
    Role changes can take several minutes.
-5. Recovery is complete when `/health/dependencies` returns HTTP 200.
+5. Once `/health/dependencies` returns HTTP 200, place a test order through the
+   checkout path and confirm a non-empty confirmation number is returned and
+   the order is persisted.
+6. Recovery is complete only when both `/health/dependencies` returns HTTP 200
+   and a test order succeeds.
