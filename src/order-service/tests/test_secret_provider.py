@@ -41,3 +41,33 @@ def test_first_read_failure_is_not_cached():
     with pytest.raises(SecretUnavailable):
         provider.get()
     assert provider.get() == "pw1"
+
+
+def test_auth_failure_after_success_eventually_recovers(monkeypatch):
+    # Simulate time so we can move across the refresh window deterministically.
+    import secret_provider
+
+    t = {"now": 0.0}
+
+    def fake_monotonic():
+        return t["now"]
+
+    monkeypatch.setattr(secret_provider.time, "monotonic", fake_monotonic)
+
+    src = Source("pw1", PermissionError("403"), "pw2")
+    provider = SecretProvider(src, refresh_seconds=10)
+
+    # First call succeeds and caches the value at t=0.
+    assert provider.get() == "pw1"
+    assert src.calls == 1
+
+    # Move past the refresh window so the next call re-fetches and hits an auth failure.
+    t["now"] = 11.0
+    with pytest.raises(SecretUnavailable):
+        provider.get()
+    assert src.calls == 2
+
+    # After another refresh window, the provider should retry and recover once Key Vault allows access.
+    t["now"] = 22.0
+    assert provider.get() == "pw2"
+    assert src.calls == 3
