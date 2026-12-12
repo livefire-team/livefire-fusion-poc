@@ -44,12 +44,10 @@ def build_fetch():
 
 
 def fresh_check():
-    """A brand-new read on every call: what Key Vault allows right now."""
+    """A brand-new read on every call using the same secret source config as the order path."""
+    fetch = build_fetch()
     try:
-        if SECRET_SOURCE.startswith("file:"):
-            value = _read_file(SECRET_SOURCE[5:])
-        else:
-            value = _new_client().get_secret(SECRET_NAME).value
+        value = fetch()
         return "ok", value
     except Exception as exc:
         return ("forbidden" if is_auth_failure(exc) else "error"), None
@@ -61,13 +59,10 @@ class SecretProvider:
         self._refresh = refresh_seconds
         self._value = None
         self._fetched_at = 0.0
-        self._failed = False
         self._lock = threading.Lock()
 
     def get(self) -> str:
         with self._lock:
-            if self._failed:
-                raise SecretUnavailable("secret unavailable (cached failure)")
             if self._value is not None and time.monotonic() - self._fetched_at < self._refresh:
                 return self._value
             try:
@@ -75,7 +70,6 @@ class SecretProvider:
                 self._fetched_at = time.monotonic()
                 return self._value
             except Exception as exc:
-                # Cache auth failures so we stop hammering Key Vault after it refuses us.
-                if self._value is not None and is_auth_failure(exc):
-                    self._failed = True
+                # Do not permanently cache auth failures; allow retries so we can recover
+                # once Key Vault or the secret source becomes available again.
                 raise SecretUnavailable(str(exc)) from exc
