@@ -41,3 +41,19 @@ def test_first_read_failure_is_not_cached():
     with pytest.raises(SecretUnavailable):
         provider.get()
     assert provider.get() == "pw1"
+
+
+def test_auth_failure_after_success_does_not_block_recovery():
+    src = Source("pw1", PermissionError("403"), "pw2")
+    provider = SecretProvider(src, refresh_seconds=0)
+
+    # First call succeeds and is cached.
+    assert provider.get() == "pw1"
+
+    # Second call sees an auth failure and surfaces SecretUnavailable.
+    with pytest.raises(SecretUnavailable):
+        provider.get()
+
+    # Once the source recovers, subsequent calls succeed instead of
+    # remaining in a permanent SecretUnavailable state.
+    assert provider.get() == "pw2"
