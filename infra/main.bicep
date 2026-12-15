@@ -415,6 +415,57 @@ module controlCenter 'modules/control-center.bicep' = if (!empty(controlCenterIm
     entraClientId: controlCenterEntraClientId
     allowedIpRanges: empty(controlCenterAllowedIps) ? [] : split(controlCenterAllowedIps, ',')
     targetRecoverySeconds: int(controlCenterTargetRecoveryS)
+    runnerJobId: launchDrills ? '${controlRg.id}/providers/Microsoft.App/jobs/${drillRunner!.outputs.jobName}' : ''
+    loadgenJobId: launchDrills && deployLoadgen ? loadgen!.outputs.loadgenJobId : ''
+  }
+}
+
+// WS5: the Control Center's Run a drill tab starts job-drill-runner and caj-loadgen, as scripts/start-drill.sh does.
+// A custom role with only what that needs, assigned on those two jobs and nothing else (control-center-launch.bicep).
+var launchDrills = !empty(controlCenterImage) && deployRunner
+
+resource drillStarterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (launchDrills) {
+  name: guid(subscription().id, 'lf-drill-starter', environmentName)
+  properties: {
+    roleName: 'LiveFire Drill Starter (${environmentName})'
+    description: 'Start and stop runs of the LiveFire drill runner and load generator jobs, and read them. No secrets, no exec.'
+    type: 'CustomRole'
+    permissions: [
+      {
+        actions: [
+          'Microsoft.App/jobs/read'
+          'Microsoft.App/jobs/executions/read'
+          'Microsoft.App/jobs/execution/read'
+          'Microsoft.App/jobs/start/action'
+          'Microsoft.App/jobs/stop/action'
+        ]
+        notActions: []
+      }
+    ]
+    assignableScopes: [
+      controlRg.id
+      twinRg.id
+    ]
+  }
+}
+
+module controlCenterRunnerAccess 'modules/control-center-launch.bicep' = if (launchDrills) {
+  scope: controlRg
+  name: 'control-center-runner-access'
+  params: {
+    jobName: drillRunner!.outputs.jobName
+    roleDefinitionId: drillStarterRole.id
+    principalId: controlCenter!.outputs.principalId
+  }
+}
+
+module controlCenterLoadgenAccess 'modules/control-center-launch.bicep' = if (launchDrills && deployLoadgen) {
+  scope: twinRg
+  name: 'control-center-loadgen-access'
+  params: {
+    jobName: loadgen!.outputs.loadgenJobName
+    roleDefinitionId: drillStarterRole.id
+    principalId: controlCenter!.outputs.principalId
   }
 }
 
