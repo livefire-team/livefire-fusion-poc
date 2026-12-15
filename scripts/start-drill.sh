@@ -36,6 +36,9 @@ quick        Autonomous Twin  T-01      as autonomous, without the second fault 
 kill         Supervised       T-09      press Kill in the Control Center while it runs: the twin    KILLED
                                         is put back and the drill stops
 
+Each drill's ID says what it is: drill-<scenario>-<mode>[-quick]-<UTC date>-<UTC time>, e.g.
+drill-t01-supervised-20261215-143005. The Control Center, the evidence folder, the candidate branch
+(candidate/<drill ID>-<attempt>) and the PR title all use it.
 Add --wait to wait for the drill to finish and print how its execution ended.
 suite runs baseline, advisory, autonomous, then supervised, broad and kill, one at a time, waiting for each. It stops
 if baseline fails. Before each drill that needs a person it asks to start or skip it (--no-clicks skips them all).
@@ -64,6 +67,21 @@ preset() {
                 HINT="press Kill in the Control Center while the drill runs (any stage); it should end KILLED" ;;
     *) return 1 ;;
   esac
+}
+
+# The drill's ID says what it is: drill-<scenario>-<mode>[-quick]-<UTC date>-<UTC time>, e.g.
+# drill-t01-supervised-20261215-143005. The same ID names its evidence folder, candidate branch and PR. All lowercase:
+# candidate branch names must be (order-service.yml). The time keeps IDs unique; the runner refuses a reused one.
+drill_id() {
+  local mode
+  case "$MODE" in
+    Supervised) mode=supervised ;;
+    "Autonomous Twin") mode=autonomous ;;
+    Advisory) mode=advisory ;;
+    *) echo "no drill-ID word for mode $MODE" >&2; return 1 ;;
+  esac
+  [ "$NAME" = quick ] && mode="$mode-quick"
+  echo "drill-$(echo "$SCENARIO" | tr -d - | tr '[:upper:]' '[:lower:]')-$mode-$(date -u +%Y%m%d-%H%M%S)"
 }
 
 case "${1:-}" in
@@ -106,7 +124,7 @@ case "${1:-}" in
       out="$(mktemp)"; rc=0
       "$0" "$drill" --wait 2>&1 | tee "$out" || true
       rc=$(sed -n 's/^RESULT rc=\([0-9]*\).*/\1/p' "$out" | tail -1); rc="${rc:-1}"
-      line=$(grep -E '^drill-[0-9-]+: ' "$out" | tail -1 || true); rm -f "$out"
+      line=$(grep -E '^drill-[a-z0-9-]+: ' "$out" | tail -1 || true); rm -f "$out"
       case "$rc" in
         0) summary+=("$drill: as designed. ${line:-}"); passed=$((passed + 1)) ;;
         3) summary+=("$drill: BUG, not as designed. ${line:-}"); bugs=$((bugs + 1)) ;;
@@ -151,7 +169,7 @@ if [ "$NAME" = broad ]; then
   fi
 fi
 
-DRILL_ID="drill-$(date -u +%Y%m%d-%H%M%S)"     # lowercase: candidate branch names must be (order-service.yml)
+DRILL_ID="$(drill_id)"
 job_id=$(az containerapp job show -n "$JOB" -g "$CONTROL_RG" --query id -o tsv)
 # A start request replaces the container's whole env list, secret references included,
 # so read the template's list and send it back with this drill's values.

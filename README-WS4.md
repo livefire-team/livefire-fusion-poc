@@ -87,7 +87,9 @@ is missing, rather than fail the lab's deployment.
    ```
 5. **A drill.** `scripts/start-drill.sh --list` shows the named drills (`baseline`, `supervised`, `autonomous`,
    `advisory`, `broad`, `quick`, `kill`); start one with `scripts/start-drill.sh <drill>`, then open the printed
-   Control Center link. `scripts/start-drill.sh suite` runs every drill once, one at a time, and asks before each one
+   Control Center link. The drill's ID says what it is, `drill-<scenario>-<mode>[-quick]-<UTC date>-<UTC time>` (e.g.
+   `drill-t01-supervised-20261215-143005`), and names its evidence folder, candidate branch and PR too.
+   `scripts/start-drill.sh suite` runs every drill once, one at a time, and asks before each one
    that needs a person at the Control Center (`--no-clicks` skips those). With `--wait` (and so in `suite` and `repeat`)
    a drill passes only if its event log shows it ended exactly as designed: its terminal state (advisory
    ESCALATED_POLICY, kill KILLED, the rest VERIFIED or BASELINE_VERIFIED), the twin put back, and its own marks. `scripts/start-drill.sh repeat 10` runs ten Autonomous Twin drills one after another (the
