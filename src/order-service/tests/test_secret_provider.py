@@ -41,3 +41,24 @@ def test_first_read_failure_is_not_cached():
     with pytest.raises(SecretUnavailable):
         provider.get()
     assert provider.get() == "pw1"
+
+
+def test_auth_failure_after_cached_value_eventually_recovers(monkeypatch):
+    """Successful read -> auth failure -> later success should recover without restart."""
+    src = Source("pw1", PermissionError("403"), "pw2")
+    provider = SecretProvider(src, refresh_seconds=10)
+
+    times = [0.0, 11.0, 22.0]
+    call_index = {"i": 0}
+
+    def fake_monotonic():
+        value = times[call_index["i"]]
+        call_index["i"] += 1
+        return value
+
+    monkeypatch.setattr("secret_provider.time.monotonic", fake_monotonic)
+
+    assert provider.get() == "pw1"
+    with pytest.raises(SecretUnavailable):
+        provider.get()
+    assert provider.get() == "pw2"

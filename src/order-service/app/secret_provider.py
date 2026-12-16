@@ -62,20 +62,41 @@ class SecretProvider:
         self._value = None
         self._fetched_at = 0.0
         self._failed = False
+        self._failed_at = 0.0
         self._lock = threading.Lock()
 
     def get(self) -> str:
+        now = time.monotonic()
         with self._lock:
             if self._failed:
-                raise SecretUnavailable("secret unavailable (cached failure)")
-            if self._value is not None and time.monotonic() - self._fetched_at < self._refresh:
+                # We previously saw an auth failure while a value was cached.
+                # Avoid hammering Key Vault by only retrying after the refresh window.
+                if now - self._failed_at < self._refresh:
+                    raise SecretUnavailable("secret unavailable (cached failure)")
+                try:
+                    self._value = self._fetch()
+                    self._fetched_at = now
+                    self._failed = False
+                    self._failed_at = 0.0
+                    return self._value
+                except Exception as exc:
+                    if is_auth_failure(exc):
+                        self._failed_at = now
+                    raise SecretUnavailable(str(exc)) from exc
+
+            if self._value is not None and now - self._fetched_at < self._refresh:
                 return self._value
             try:
                 self._value = self._fetch()
-                self._fetched_at = time.monotonic()
+                self._fetched_at = now
+                # A successful read clears any previous failure state.
+                self._failed = False
+                self._failed_at = 0.0
                 return self._value
             except Exception as exc:
-                # Cache auth failures so we stop hammering Key Vault after it refuses us.
+                # Cache auth failures so we stop hammering Key Vault after it refuses us,
+                # but allow periodic re-checks for recovery.
                 if self._value is not None and is_auth_failure(exc):
                     self._failed = True
+                    self._failed_at = now
                 raise SecretUnavailable(str(exc)) from exc
