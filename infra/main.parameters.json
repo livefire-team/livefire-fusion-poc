@@ -47,6 +47,9 @@
     "mcpImage": {
       "value": "${MCP_IMAGE}"
     },
+    "ws3ChecksImage": {
+      "value": "${WS3_CHECKS_IMAGE=}"
+    },
     "mcpGithubRepo": {
       "value": "${MCP_GITHUB_REPO=livefire-team/livefire-fusion-poc}"
     },
