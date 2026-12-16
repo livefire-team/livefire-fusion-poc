@@ -265,7 +265,10 @@ module mcpTwinAccess 'modules/mcp-twin-access.bicep' = if (deployMcp) {
 }
 
 // WS3's checks T-03 and T-04 as a job, so the Control Center can start them without the agents' keys (ws3-checks.bicep)
-module ws3Checks 'modules/ws3-checks.bicep' = if (deployMcp) {
+// Key mode only: the checks authenticate with the agents' MCP keys, which Entra mode doesn't use
+var deployChecks = deployMcp && mcpAuthMode == 'key'
+
+module ws3Checks 'modules/ws3-checks.bicep' = if (deployChecks) {
   scope: controlRg
   name: 'ws3-checks'
   params: {
@@ -393,7 +396,7 @@ output OPS_URL string = deployOps ? ops!.outputs.opsUrl : ''
 output REFEREE_JOB_NAME string = deployOps ? ops!.outputs.refereeJobName : ''
 output SMOKE_JOB_NAME string = deployOps ? ops!.outputs.smokeJobName : ''
 // WS3 outputs for WS4 (the agents' MCP connections) and the post-provision index load
-output WS3_CHECKS_JOB_NAME string = deployMcp ? ws3Checks!.outputs.jobName : ''
+output WS3_CHECKS_JOB_NAME string = deployChecks ? ws3Checks!.outputs.jobName : ''
 output MCP_URL string = deployMcp ? mcp!.outputs.mcpUrl : ''
 output MCP_PRINCIPAL_ID string = deployMcp ? mcp!.outputs.mcpIdentityPrincipalId : ''
 output SEARCH_ENDPOINT string = deployMcp ? mcp!.outputs.searchEndpoint : ''
@@ -437,7 +440,7 @@ module controlCenter 'modules/control-center.bicep' = if (!empty(controlCenterIm
     targetRecoverySeconds: int(controlCenterTargetRecoveryS)
     runnerJobId: launchDrills ? '${controlRg.id}/providers/Microsoft.App/jobs/${drillRunner!.outputs.jobName}' : ''
     loadgenJobId: launchDrills && deployLoadgen ? loadgen!.outputs.loadgenJobId : ''
-    checksJobId: launchDrills && deployMcp ? ws3Checks!.outputs.jobId : ''
+    checksJobId: launchDrills && deployChecks ? ws3Checks!.outputs.jobId : ''
   }
 }
 
@@ -450,7 +453,7 @@ resource drillStarterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' =
   name: guid(subscription().id, 'lf-drill-starter', environmentName)
   properties: {
     roleName: 'LiveFire Drill Starter (${environmentName})'
-    description: 'Start and stop runs of the LiveFire drill runner and load generator jobs, and read them. No secrets, no exec.'
+    description: 'Start and stop runs of the LiveFire drill runner, load generator and WS3 checks jobs, and read them. No secrets, no exec.'
     type: 'CustomRole'
     permissions: [
       {
@@ -481,7 +484,7 @@ module controlCenterRunnerAccess 'modules/control-center-launch.bicep' = if (lau
   }
 }
 
-module controlCenterChecksAccess 'modules/control-center-launch.bicep' = if (launchDrills && deployMcp) {
+module controlCenterChecksAccess 'modules/control-center-launch.bicep' = if (launchDrills && deployChecks) {
   scope: controlRg
   name: 'control-center-checks-access'
   params: {

@@ -117,7 +117,7 @@ resource job 'Microsoft.App/jobs@2024-03-01' = {
             { name: 'MCP_URL', value: mcpUrl }
             { name: 'PLANNER_KEY', secretRef: 'planner-key' }
             { name: 'ENGINEER_KEY', secretRef: 'engineer-key' }
-            { name: 'DRILL_ID', value: '' } // set by each start (the Control Center), with CHECKS
+            { name: 'DRILL_ID', value: 'unset' } // replaced by each start (the Control Center), with CHECKS
             { name: 'CHECKS', value: 't03 t04' }
           ]
         }

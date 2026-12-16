@@ -169,7 +169,7 @@ async def t08(drill: str) -> bool:
 
 async def main():
     args = sys.argv[1:] or [os.environ.get("DRILL_ID", ""), *os.environ.get("CHECKS", "").split()]
-    if not args or not args[0]:
+    if not args or not args[0].startswith("drill-"):   # job-ws3-checks' own DRILL_ID is "unset" until a start sets it
         sys.exit(__doc__)
     drill, wanted = args[0], args[1:] or ["t03", "t04"]
     checks = {"t03": t03, "t04": t04, "t08": t08}
