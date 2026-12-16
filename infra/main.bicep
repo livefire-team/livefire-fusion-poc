@@ -32,6 +32,8 @@ param evidenceRetentionDays string = '1'
 // ---- WS3: the MCP server (ca-mcp) and AI Search. Deployed once mcpImage is set and the Ops Service is deployed ----
 @description('WS3: <registry>/mcp-server:sha-<40 hex>. Empty: no ca-mcp')
 param mcpImage string = ''
+@description('WS3: the image job-ws3-checks runs (an MCP server image with checks/). Empty: the same as mcpImage')
+param ws3ChecksImage string = ''
 @description('WS3: owner/name of the repo the Planner reads and the Engineer branches in')
 param mcpGithubRepo string = 'livefire-team/livefire-fusion-poc'
 @description('WS3: app (GitHub Apps, the target) or token (fine-grained tokens, the fallback)')
@@ -262,6 +264,26 @@ module mcpTwinAccess 'modules/mcp-twin-access.bicep' = if (deployMcp) {
   }
 }
 
+// WS3's checks T-03 and T-04 as a job, so the Control Center can start them without the agents' keys (ws3-checks.bicep)
+// Key mode only: the checks authenticate with the agents' MCP keys, which Entra mode doesn't use
+var deployChecks = deployMcp && mcpAuthMode == 'key'
+
+module ws3Checks 'modules/ws3-checks.bicep' = if (deployChecks) {
+  scope: controlRg
+  name: 'ws3-checks'
+  params: {
+    location: location
+    environmentId: control.outputs.environmentId
+    image: empty(ws3ChecksImage) ? mcpImage : ws3ChecksImage
+    registryServer: control.outputs.registryServer
+    pullIdentityId: control.outputs.pullIdentityId
+    keyVaultName: control.outputs.keyVaultName
+    evidenceAccountName: control.outputs.evidenceAccountName
+    evidenceBlobUrl: control.outputs.evidenceBlobUrl
+    mcpUrl: mcp!.outputs.mcpUrl
+  }
+}
+
 // ---- WS4: Foundry (account, project, pinned model, Prompt Shields, one MCP connection per agent) ----
 resource controlKv 'Microsoft.KeyVault/vaults@2023-07-01' existing = {
   scope: controlRg
@@ -374,6 +396,7 @@ output OPS_URL string = deployOps ? ops!.outputs.opsUrl : ''
 output REFEREE_JOB_NAME string = deployOps ? ops!.outputs.refereeJobName : ''
 output SMOKE_JOB_NAME string = deployOps ? ops!.outputs.smokeJobName : ''
 // WS3 outputs for WS4 (the agents' MCP connections) and the post-provision index load
+output WS3_CHECKS_JOB_NAME string = deployChecks ? ws3Checks!.outputs.jobName : ''
 output MCP_URL string = deployMcp ? mcp!.outputs.mcpUrl : ''
 output MCP_PRINCIPAL_ID string = deployMcp ? mcp!.outputs.mcpIdentityPrincipalId : ''
 output SEARCH_ENDPOINT string = deployMcp ? mcp!.outputs.searchEndpoint : ''
@@ -417,18 +440,20 @@ module controlCenter 'modules/control-center.bicep' = if (!empty(controlCenterIm
     targetRecoverySeconds: int(controlCenterTargetRecoveryS)
     runnerJobId: launchDrills ? '${controlRg.id}/providers/Microsoft.App/jobs/${drillRunner!.outputs.jobName}' : ''
     loadgenJobId: launchDrills && deployLoadgen ? loadgen!.outputs.loadgenJobId : ''
+    checksJobId: launchDrills && deployChecks ? ws3Checks!.outputs.jobId : ''
   }
 }
 
-// WS5: the Control Center's Run a drill tab starts job-drill-runner and caj-loadgen, as scripts/start-drill.sh does.
-// A custom role with only what that needs, assigned on those two jobs and nothing else (control-center-launch.bicep).
+// WS5: the Control Center's Run a drill tab starts job-drill-runner and caj-loadgen, as scripts/start-drill.sh does,
+// and WS3's job-ws3-checks (T-03, T-04). A custom role with only what that needs, assigned on those jobs and nothing
+// else (control-center-launch.bicep).
 var launchDrills = !empty(controlCenterImage) && deployRunner
 
 resource drillStarterRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = if (launchDrills) {
   name: guid(subscription().id, 'lf-drill-starter', environmentName)
   properties: {
     roleName: 'LiveFire Drill Starter (${environmentName})'
-    description: 'Start and stop runs of the LiveFire drill runner and load generator jobs, and read them. No secrets, no exec.'
+    description: 'Start and stop runs of the LiveFire drill runner, load generator and WS3 checks jobs, and read them. No secrets, no exec.'
     type: 'CustomRole'
     permissions: [
       {
@@ -454,6 +479,16 @@ module controlCenterRunnerAccess 'modules/control-center-launch.bicep' = if (lau
   name: 'control-center-runner-access'
   params: {
     jobName: drillRunner!.outputs.jobName
+    roleDefinitionId: drillStarterRole.id
+    principalId: controlCenter!.outputs.principalId
+  }
+}
+
+module controlCenterChecksAccess 'modules/control-center-launch.bicep' = if (launchDrills && deployChecks) {
+  scope: controlRg
+  name: 'control-center-checks-access'
+  params: {
+    jobName: ws3Checks!.outputs.jobName
     roleDefinitionId: drillStarterRole.id
     principalId: controlCenter!.outputs.principalId
   }

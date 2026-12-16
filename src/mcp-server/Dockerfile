@@ -9,6 +9,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app/ ./app/
 COPY fixtures/ ./fixtures/
+COPY checks/ ./checks/
 RUN useradd --create-home --uid 10001 appuser
 USER 10001
 EXPOSE 8000
