@@ -61,21 +61,31 @@ class SecretProvider:
         self._refresh = refresh_seconds
         self._value = None
         self._fetched_at = 0.0
-        self._failed = False
+        # When set, auth failures cause a short backoff instead of permanently blocking reads.
+        self._failed_until = 0.0
         self._lock = threading.Lock()
 
+    def _in_backoff(self, now: float) -> bool:
+        return self._failed_until and now < self._failed_until
+
     def get(self) -> str:
+        now = time.monotonic()
         with self._lock:
-            if self._failed:
-                raise SecretUnavailable("secret unavailable (cached failure)")
-            if self._value is not None and time.monotonic() - self._fetched_at < self._refresh:
+            if self._in_backoff(now):
+                raise SecretUnavailable("secret unavailable (temporary auth failure)")
+
+            if self._value is not None and now - self._fetched_at < self._refresh:
                 return self._value
             try:
                 self._value = self._fetch()
-                self._fetched_at = time.monotonic()
+                self._fetched_at = now
+                # Any successful read clears previous auth failure backoff.
+                self._failed_until = 0.0
                 return self._value
             except Exception as exc:
-                # Cache auth failures so we stop hammering Key Vault after it refuses us.
+                # Cache auth failures after a successful read for a short backoff window
+                # so we stop hammering Key Vault, but still recover when access is restored.
                 if self._value is not None and is_auth_failure(exc):
-                    self._failed = True
+                    self._failed_until = now + self._refresh
+                # Non-auth exceptions do not change backoff state; callers may retry immediately.
                 raise SecretUnavailable(str(exc)) from exc
