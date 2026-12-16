@@ -62,20 +62,34 @@ class SecretProvider:
         self._value = None
         self._fetched_at = 0.0
         self._failed = False
+        self._failed_at = 0.0
         self._lock = threading.Lock()
 
     def get(self) -> str:
         with self._lock:
+            now = time.monotonic()
+
+            # If we recently saw an auth failure while we had a cached value,
+            # keep returning SecretUnavailable for one refresh window to avoid
+            # hammering Key Vault.
             if self._failed:
-                raise SecretUnavailable("secret unavailable (cached failure)")
-            if self._value is not None and time.monotonic() - self._fetched_at < self._refresh:
+                if now - self._failed_at < self._refresh:
+                    raise SecretUnavailable("secret unavailable (cached failure)")
+                # After the failure window expires, clear the failure state and
+                # try to refresh the secret.
+                self._failed = False
+
+            if self._value is not None and now - self._fetched_at < self._refresh:
                 return self._value
+
             try:
                 self._value = self._fetch()
-                self._fetched_at = time.monotonic()
+                self._fetched_at = now
                 return self._value
             except Exception as exc:
-                # Cache auth failures so we stop hammering Key Vault after it refuses us.
+                # Cache auth failures so we stop hammering Key Vault after it refuses us,
+                # but only when we previously had a value; the first read failure is not cached.
                 if self._value is not None and is_auth_failure(exc):
                     self._failed = True
+                    self._failed_at = now
                 raise SecretUnavailable(str(exc)) from exc
