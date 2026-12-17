@@ -41,3 +41,19 @@ def test_first_read_failure_is_not_cached():
     with pytest.raises(SecretUnavailable):
         provider.get()
     assert provider.get() == "pw1"
+
+
+def test_recovers_after_auth_failure_with_cached_value():
+    """After a cached value and an auth failure, provider eventually returns a new value."""
+    src = Source("pw1", PermissionError("403"), "pw2")
+    provider = SecretProvider(src, refresh_seconds=0)
+
+    # First call caches the initial secret value.
+    assert provider.get() == "pw1"
+
+    # Next call sees an auth failure and raises SecretUnavailable.
+    with pytest.raises(SecretUnavailable):
+        provider.get()
+
+    # Once access is restored, subsequent calls return the new secret value.
+    assert provider.get() == "pw2"
